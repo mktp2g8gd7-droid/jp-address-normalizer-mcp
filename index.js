@@ -1,6 +1,9 @@
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import express from "express";
+
+const app = express();
+app.use(express.json());
+
+const PORT = process.env.PORT || 3000;
 
 // 全角英数・記号の正規化
 function normalizeText(str) {
@@ -32,62 +35,26 @@ function parseJapaneseAddress(rawAddress) {
   };
 }
 
-const server = new Server(
-  {
-    name: "jp-address-normalizer",
-    version: "1.0.0",
-  },
-  {
-    capabilities: {
-      tools: {},
-    },
-  }
-);
-
-server.setRequestHandler(ListToolsRequestSchema, async () => {
-  return {
-    tools: [
-      {
-        name: "normalize_japanese_address",
-        description: "Normalizes Japanese messy address format into structured JSON (Zipcode, Prefecture, City, Street, Building).",
-        inputSchema: {
-          type: "object",
-          properties: {
-            address: {
-              type: "string",
-              description: "Raw Japanese address text (e.g. 〒516-0000 三重県伊勢市八日市町１－２－３)",
-            },
-          },
-          required: ["address"],
-        },
-      },
-    ],
-  };
+// Renderの稼働確認用（ブラウザでアクセスした時にLiveを確認できる画面）
+app.get("/", (req, res) => {
+  res.json({
+    status: "ok",
+    service: "jp-address-normalizer",
+    version: "1.0.0"
+  });
 });
 
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  if (request.params.name === "normalize_japanese_address") {
-    const rawAddress = String(request.params.arguments?.address || "");
-    const result = parseJapaneseAddress(rawAddress);
-
-    return {
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify(result, null, 2),
-        },
-      ],
-    };
+// AIエージェントが呼び出すAPIエンドポイント
+app.post("/normalize", (req, res) => {
+  const rawAddress = req.body?.address || "";
+  if (!rawAddress) {
+    return res.status(400).json({ error: "address is required" });
   }
-  throw new Error("Tool not found");
+  const result = parseJapaneseAddress(rawAddress);
+  res.json(result);
 });
 
-async function main() {
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
-}
-
-main().catch((error) => {
-  console.error("Fatal error:", error);
-  process.exit(1);
+// サーバー起動（24時間ポートを維持）
+app.listen(PORT, () => {
+  console.log(`Server is running on port ${PORT}`);
 });
